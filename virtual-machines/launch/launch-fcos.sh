@@ -15,6 +15,7 @@ SECUREBOOT=false
 ARCH="x86_64"
 BIOS=false
 TPM_PASSTHROUGH=false
+CONTAINERS_STORAGE_SHARE=("--filesystem" "/var/lib/containers,containers,driver.type=virtiofs")
 
 # For x86 / aarch64,
 # Can be found at
@@ -81,6 +82,11 @@ while [ ! -z "${1:-}" ]; do
 
         "--host-tpm" )
             TPM_PASSTHROUGH=true
+            shift
+        ;;
+
+        "--share-cont-store" )
+            CONTAINERS_STORAGE_SHARE=()
             shift
         ;;
 
@@ -160,7 +166,7 @@ virt_install_args=(
     --import --nographics
     --network bridge=virbr0
     "--memorybacking=source.type=memfd,access.mode=shared"
-    "--filesystem" "/var/lib/containers,containers,driver.type=virtiofs"
+    "${CONTAINERS_STORAGE_SHARE[@]}"
 )
 
 if [[ "${ARCH}" == "aarch64" ]]; then
