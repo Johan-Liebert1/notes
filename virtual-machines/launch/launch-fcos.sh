@@ -15,7 +15,7 @@ SECUREBOOT=false
 ARCH="x86_64"
 BIOS=false
 TPM_PASSTHROUGH=false
-CONTAINERS_STORAGE_SHARE=("--filesystem" "/var/lib/containers,containers,driver.type=virtiofs")
+CONTAINERS_STORAGE_SHARE=()
 
 # For x86 / aarch64,
 # Can be found at
@@ -86,7 +86,7 @@ while [ ! -z "${1:-}" ]; do
         ;;
 
         "--share-cont-store" )
-            CONTAINERS_STORAGE_SHARE=()
+            CONTAINERS_STORAGE_SHARE=("--filesystem" "/var/lib/containers,containers,driver.type=virtiofs")
             shift
         ;;
 
