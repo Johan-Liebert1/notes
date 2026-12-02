@@ -1,0 +1,13 @@
+FROM localhost/bootc
+COPY bootc /usr/sbin/bootc
+RUN rm -rf /usr/lib/bootc/bound-images.d
+
+# RUN <<EOF
+#     mkdir -p /usr/lib/bootc/bound-images.d
+#
+#     for x in curl.container curl-base.image podman.image; do
+#       ln -s /usr/share/containers/systemd/$x /usr/lib/bootc/bound-images.d/$x
+#     done
+# EOF
+
+RUN passwd -d root

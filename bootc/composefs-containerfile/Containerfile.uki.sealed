@@ -16,8 +16,7 @@ RUN set -x; \
     dracut -vf /usr/lib/modules/$kver/initramfs.img $kver;
 
 RUN rm -rf /etc/yum.repos.d/fedora-cisco-openh264.repo
-RUN dnf install -y nu vim xxd strace strings tree binutils systemd-ukify systemd-boot-unsigned
-RUN dnf install -y sbsigntools
+RUN dnf install -y nu vim xxd strace strings tree binutils systemd-ukify systemd-boot-unsigned sbsigntools
 
 # Sign systemd-boot
 RUN --mount=type=tmpfs,target=/run --mount=type=tmpfs,target=/tmp \
@@ -40,32 +39,57 @@ COPY bootc /usr/bin/bootc
 
 FROM step1 as uki
 ARG COMPOSEFS_FSVERITY
+ARG FILESYSTEM=ext4
 
-RUN --mount=type=bind,from=step1,src=/,target=/run/target,ro \
-    --mount=type=secret,id=secureboot_key \
+RUN --mount=type=tmpfs,target=/run --mount=type=secret,id=secureboot_key \
     --mount=type=secret,id=secureboot_cert <<EOF
     set -eux
 
     kver=$(ls /usr/lib/modules)
     mkdir -p /out
 
-    bootc container ukify \
-        --rootfs=/run/target \
-        --kernel-dir="/usr/lib/modules/$kver" \
-       --write-dumpfile-to /out/uki.dump \
-        -- \
+    ROOT_RW="rw"
+    SELINUX="selinux=1"
+
+    OPTIONAL_VERITY=""
+
+    if [[ "${FILESYSTEM}" == "xfs" ]]; then
+        OPTIONAL_VERITY="?"
+    fi
+
+    CMDLINE="console=ttyS0,115200 composefs=${OPTIONAL_VERITY}${COMPOSEFS_FSVERITY} ${SELINUX} systemd.debug_shell=1 ${ROOT_RW}" 
+
+    echo $CMDLINE > /tmp/cmdline
+
+    kver=$(cd /usr/lib/modules && echo *)
+
+    mkdir -p /out/EFI/Linux
+
+    ukify build \
+        --linux "/usr/lib/modules/$kver/vmlinuz" \
+        --initrd "/usr/lib/modules/$kver/initramfs.img" \
+        --uname="${kver}" \
+        --cmdline "@/tmp/cmdline" \
+        --os-release "@/etc/os-release" \
         --measure \
-       --json pretty \
-       --output "/out/${kver}.efi" \
+        --json pretty \
+        --output "/out/EFI/Linux/$kver.efi" \
        --signtool sbsign \
        --secureboot-private-key "/run/secrets/secureboot_key" \
        --secureboot-certificate "/run/secrets/secureboot_cert"
 EOF
 
 FROM step1 as final
-RUN --mount=type=bind,from=uki,src=/,target=/run/uki <<EOF 
-    set -eux
+
+RUN --mount=type=bind,from=uki,src=/out,target=/_mount/kernel <<EOF
+    tree /_mount/kernel
+
+    kver=$(cd /usr/lib/modules && echo *)
     mkdir -p /boot/EFI/Linux
-    cp /run/uki/out/*.efi /boot/EFI/Linux
-    cp /run/uki/out/uki.dump /boot
+
+    cp -r /_mount/kernel/* /boot
 EOF
+
+
+FROM step1 as final-final
+COPY --from=final /boot /boot

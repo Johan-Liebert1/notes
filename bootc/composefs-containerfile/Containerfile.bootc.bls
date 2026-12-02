@@ -2,43 +2,38 @@ ARG base=quay.io/fedora/fedora-bootc:44
 
 FROM ${base}
 
-RUN <<EOF
-case "$(uname -m)" in
-    x86_64)
-        grub_cc_url=https://kojipkgs.fedoraproject.org/packages/grub2/2.12/60.eln156/x86_64/grub2-efi-x64-cc-2.12-60.eln156.x86_64.rpm
-        ;;
-    aarch64)
-        grub_cc_url=https://kojipkgs.fedoraproject.org/packages/grub2/2.12/60.eln156/aarch64/grub2-efi-aa64-cc-2.12-60.eln156.aarch64.rpm
-        ;;
-    *)
-        echo "Unsupported architecture: $(uname -m)" >&2
-        exit 1
-        ;;
-esac
-
-curl --fail --location --retry 5 --retry-all-errors --retry-delay 1 \
-    --output /var/grub-cc.rpm "$grub_cc_url"
-
-
-mkdir /var/grub-cc
-rpm2archive /var/grub-cc.rpm | tar -xvz -C /var/grub-cc
-file=$(find /var/grub-cc -name '*.efi')
-mkdir -p /usr/lib/grub-cc
-cp "$file" /usr/lib/grub-cc/grub-cc.efi
-
-EOF
+# RUN <<EOF
+# case "$(uname -m)" in
+#     x86_64)
+#         grub_cc_url=https://kojipkgs.fedoraproject.org/packages/grub2/2.12/60.eln156/x86_64/grub2-efi-x64-cc-2.12-60.eln156.x86_64.rpm
+#         ;;
+#     aarch64)
+#         grub_cc_url=https://kojipkgs.fedoraproject.org/packages/grub2/2.12/60.eln156/aarch64/grub2-efi-aa64-cc-2.12-60.eln156.aarch64.rpm
+#         ;;
+#     *)
+#         echo "Unsupported architecture: $(uname -m)" >&2
+#         exit 1
+#         ;;
+# esac
+#
+# curl --fail --location --retry 5 --retry-all-errors --retry-delay 1 \
+#     --output /var/grub-cc.rpm "$grub_cc_url"
+#
+#
+# mkdir /var/grub-cc
+# rpm2archive /var/grub-cc.rpm | tar -xvz -C /var/grub-cc
+# file=$(find /var/grub-cc -name '*.efi')
+# mkdir -p /usr/lib/grub-cc
+# cp "$file" /usr/lib/grub-cc/grub-cc.efi
+#
+# EOF
 
 COPY extra /
 COPY ./strace /strace
 
 RUN sed -i 's;ConditionKernelCommandLine=composefs;ConditionKernelCommandLine=|composefs\nConditionKernelCommandLine=|composefs.digest;' /usr/lib/systemd/system/bootc-root-setup.service
 
-RUN set -x; \
-    kver=$(cd /usr/lib/modules && echo *); \
-    dracut -vf /usr/lib/modules/$kver/initramfs.img $kver;
-
 RUN rm -rf /etc/yum.repos.d/fedora-cisco-openh264.repo
-
 
 RUN <<EOF 
 source /etc/os-release
@@ -60,7 +55,27 @@ elif [[ "$ID" == "centos" ]]; then
 fi
 EOF
 
+RUN mkdir /usr/lib/composefs
+
+# Transient /etc
+# RUN cat <<EOF > /usr/lib/composefs/setup-root-conf.toml
+# [etc]
+# transient = true
+# EOF
+
+# Transient root
+RUN cat <<EOF > /usr/lib/composefs/setup-root-conf.toml
+[root]
+transient = true
+EOF
+
+RUN set -x; \
+    kver=$(cd /usr/lib/modules && echo *); \
+    dracut -vf /usr/lib/modules/$kver/initramfs.img $kver;
+
+
 COPY bootc /usr/bin
+COPY bootc /usr/sbin
 
 COPY ./bootc-finalize-staged.service /usr/lib/systemd/system
 
@@ -81,7 +96,7 @@ EOF
 RUN mkdir -p /usr/lib/bootc/install/systemd-boot
 RUN cat <<EOF > /usr/lib/bootc/install/systemd-boot/loader.conf
 # from the thingy
-timeout = 2
+timeout 2
 EOF
 
 RUN passwd -d root
@@ -92,13 +107,13 @@ RUN <<RUNEOF
 
 mkdir /etc/repart.d
 
-# cat <<EOF > /etc/repart.d/00-bios.conf
-# [Partition]
-# Type=21686148-6449-6e6f-744e-656564454649
-# Label=BIOS-BOOT
-# SizeMinBytes=1M
-# SizeMaxBytes=1M
-# EOF
+cat <<EOF > /etc/repart.d/00-bios.conf
+[Partition]
+Type=21686148-6449-6e6f-744e-656564454649
+Label=BIOS-BOOT
+SizeMinBytes=1M
+SizeMaxBytes=1M
+EOF
 
 cat <<EOF > /etc/repart.d/01-esp.conf
 [Partition]
@@ -116,22 +131,91 @@ SizeMinBytes=2048M
 SizeMaxBytes=2048M
 EOF
 
-cat <<EOF > /etc/repart.d/03-swap.conf
+cat <<EOF > /etc/repart.d/03-boot.conf
 [Partition]
-Type=swap
-Format=swap
+Type=xbootldr
+Format=vfat
 SizeMinBytes=2048M
 SizeMaxBytes=2048M
 EOF
 
-# cat <<EOF > /etc/repart.d/01-sysroot.conf
+# cat <<EOF > /etc/repart.d/04-root.conf
 # [Partition]
 # Type=root
 # Format=ext4
-# SizeMaxBytes=13G
 # EOF
+#
+# mkdir /etc/repart.d/04-root.conf.d
+# cat <<EOF > /etc/repart.d/04-root.conf.d/00-root.conf
+# [Partition]
+# Encrypt=key-file+tpm2
+# KeyFile=/etc/luks-keyfile
+# EOF
+#
+# printf hello > /etc/luks-keyfile
+
+cat <<EOF > /etc/repart.d/01-sysroot.conf
+[Partition]
+Type=root
+Format=ext4
+SizeMaxBytes=13G
+EOF
 
 RUNEOF
+
+RUN mkdir -p /usr/share/containers/systemd/
+
+# ==== FOR LBI ====
+RUN cat <<-EOF > /usr/share/containers/systemd/curl.image
+[Image]
+Image=quay.io/curl/curl-base:latest
+EOF
+
+RUN cat <<-EOF > /usr/share/containers/systemd/nginx.image
+[Image]
+Image=nginx:1.31.9-alpine-slim
+EOF
+
+RUN cat <<-EOF > /usr/share/containers/systemd/nginx.container
+[Container]
+Image=nginx:1.31.9-alpine-slim
+GlobalArgs=--storage-opt=additionalimagestore=/usr/lib/bootc/storage
+EOF
+
+
+RUN ln -s /usr/share/containers/systemd/curl.image \
+    /usr/lib/bootc/bound-images.d/curl.image && \
+    ln -s /usr/share/containers/systemd/nginx.image \
+    /usr/lib/bootc/bound-images.d/nginx.image && \
+    ln -s /usr/share/containers/systemd/nginx.container \
+    /usr/lib/bootc/bound-images.d/nginx.container
+
+
+# RUN cat <<-EOF > /usr/share/containers/systemd/rhel.image
+# [Image]
+# Image=registry.access.redhat.com/ubi9/ubi-minimal:9.4
+# EOF
+#
+#
+# RUN cat <<-EOF > /usr/share/containers/systemd/alpine.container
+# [Container]
+# Image=docker.io/library/alpine:latest
+# GlobalArgs=--storage-opt=additionalimagestore=/usr/lib/bootc/storage
+# EOF
+#
+#
+# RUN ln -s /usr/share/containers/systemd/rhel.image \
+#     /usr/lib/bootc/bound-images.d/rhel.image && \
+#     ln -s /usr/share/containers/systemd/alpine.container \
+#     /usr/lib/bootc/bound-images.d/alpine.container
+
+# New selinux
+RUN <<EOF
+echo '(boolean cfs_switch_demo_bool false)' > /var/tmp/cfs_switch_demo.cil
+semodule -i /var/tmp/cfs_switch_demo.cil
+rm -rf /var/tmp/cfs_switch_demo.cil
+EOF
+
 
 RUN mkdir /efi
 RUN touch /usr/share/switch-test

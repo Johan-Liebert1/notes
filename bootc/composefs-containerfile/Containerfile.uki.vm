@@ -1,0 +1,94 @@
+# [ 1417.431509] SELinux: mount invalid.  Same superblock, different security settings for (dev cgroup2, type cgroup2)
+# [ 1417.476170] bridge: filtering via arp/ip/ip6tables is no longer available by default. Update your scripts to load br_netfilter if you need this.
+# [ 1417.488257] podman0: port 1(veth0) entered blocking state
+# [ 1417.488260] podman0: port 1(veth0) entered disabled state
+# [ 1417.488270] veth0: entered allmulticast mode
+# [ 1417.488319] veth0: entered promiscuous mode
+# [ 1417.488601] podman0: port 1(veth0) entered blocking state
+# [ 1417.488603] podman0: port 1(veth0) entered forwarding state
+# [ 1417.746325] podman0: port 1(veth0) entered disabled state
+# [ 1417.746690] veth0 (unregistering): left allmulticast mode
+# [ 1417.746693] veth0 (unregistering): left promiscuous mode
+# [ 1417.746696] podman0: port 1(veth0) entered disabled state
+
+FROM localhost/bootc as base
+
+FROM base as kernel
+RUN <<-EOF
+kver=$(bootc container inspect --rootfs / --json | jq -r '.kernel.version')
+bootc internals uki extract /boot/EFI/Linux/$kver.efi /boot
+EOF
+
+FROM base as base-final
+RUN rm -rf /boot/EFI/Linux/*.efi
+
+FROM base as sealed-uki
+RUN --network=none --mount=type=tmpfs,target=/run --mount=type=tmpfs,target=/tmp \
+--mount=type=bind,from=base-final,src=/,target=/run/target \
+--mount=type=bind,src=seal-uki,target=/run/seal-uki \
+--mount=type=bind,from=kernel,src=/,target=/run/kernel <<-EOF
+
+kver=$(bootc container inspect --rootfs /run/kernel --json | jq -r '.kernel.version')
+
+time /run/seal-uki \
+--target /run/target \
+--output /out \
+--secrets /run/secrets  \
+--kernel-dir /run/kernel/boot/${kver} \
+--write-dumpfile-to /out/${kver}.dump \
+--seal-state unsealed
+
+EOF
+
+FROM base-final
+
+# Copy the sealed UKI and finalize the image remove raw kernel, create symlinks
+RUN --network=none --mount=type=tmpfs,target=/run --mount=type=tmpfs,target=/tmp \
+--mount=type=bind,src=finalize-uki,target=/run/finalize-uki \
+--mount=type=bind,from=sealed-uki,src=/,target=/run/sealed-uki \
+--mount=type=bind,from=kernel,src=/,target=/run/kernel \
+/run/finalize-uki /run/sealed-uki/out $(bootc container inspect --rootfs /run/kernel --json | jq -r '.kernel.version')
+
+RUN touch /usr/share/new-file
+
+---
+
+# For actual container build via justfile
+
+FROM localhost/bootc as base
+
+FROM base as kernel
+RUN <<-EOF
+kver=$(bootc container inspect --rootfs / --json | jq -r '.kernel.version')
+bootc internals uki extract /boot/EFI/Linux/$kver.efi /boot
+EOF
+
+FROM base as base-final
+RUN rm -rf /boot/EFI/Linux/*.efi
+
+FROM base as sealed-uki
+RUN --network=none --mount=type=tmpfs,target=/run --mount=type=tmpfs,target=/tmp \
+--mount=type=bind,from=base-final,src=/,target=/run/target \
+--mount=type=bind,from=kernel,src=/,target=/run/kernel <<-EOF
+
+kver=$(bootc container inspect --rootfs /run/kernel --json | jq -r '.kernel.version')
+
+/usr/bin/seal-uki \
+--target /run/target \
+--output /out \
+--secrets /run/secrets  \
+--kernel-dir /run/kernel/boot/${kver} \
+--write-dumpfile-to /out/${kver}.dump \
+--seal-state unsealed
+
+EOF
+
+FROM base-final
+
+# Copy the sealed UKI and finalize the image remove raw kernel, create symlinks
+RUN --network=none --mount=type=tmpfs,target=/run --mount=type=tmpfs,target=/tmp \
+--mount=type=bind,from=sealed-uki,src=/,target=/run/sealed-uki \
+--mount=type=bind,from=kernel,src=/,target=/run/kernel \
+/usr/bin/finalize-uki /run/sealed-uki/out $(bootc container inspect --rootfs /run/kernel --json | jq -r '.kernel.version')
+
+RUN touch /usr/share/new-file

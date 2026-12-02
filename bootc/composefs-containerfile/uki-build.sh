@@ -16,7 +16,8 @@ mkdir -p tmp/sysroot/composefs
 SECUREBOOT_KEYS=()
 
 if [[ $SEALED == "true" ]]; then
-    /home/pragyan/notes/virtual-machines/secureboot.sh
+    secureboot_script=$(find /home/*/notes/virtual-machines -type f -name 'secureboot.sh')
+    $secureboot_script
     SECUREBOOT_KEYS=("--secret=id=secureboot_key,src=secureboot/db.key" "--secret=id=secureboot_cert,src=secureboot/db.crt")
 fi
 

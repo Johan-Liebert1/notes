@@ -4,8 +4,6 @@ COPY extra /
 # RUN dnf install -y zsh vim chsh
 # RUN chsh -s /bin/zsh root
 
-RUN dnf install -y systemd-boot-unsigned
-
 # f44 has this
 # COPY systemd-gpt-auto-generator /usr/lib/systemd/system-generators/systemd-gpt-auto-generator
 # COPY libsystemd-shared-257.10-1.fc42.so /usr/lib64/systemd/libsystemd-shared-257.10-1.fc42.so
@@ -25,7 +23,7 @@ RUN set -x; \
     dracut -vf /usr/lib/modules/$kver/initramfs.img $kver;
 
 RUN rm -rf /etc/yum.repos.d/fedora-cisco-openh264.repo
-RUN dnf install -y nu vim xxd strace strings tree binutils systemd-ukify
+RUN dnf install -y systemd-boot-unsigned nu vim xxd strace strings tree binutils systemd-ukify fsverity
 
 COPY bootc /usr/bin/bootc
 
@@ -58,6 +56,7 @@ RUN echo {{update}} > /usr/share/{{update}}
 FROM step1 as kernel
 
 ARG COMPOSEFS_FSVERITY
+ARG FILESYSTEM=ext4
 
 # Use for signing UKI
 # RUN --mount=type=secret,id=key \
@@ -81,7 +80,14 @@ RUN --mount=type=bind,from=step1,src=/,target=/run/target <<EOF
     # Passing rootfstype=ext4 here due to e2fsprogs shenanigans
     ROOT_RW="rw"
     SELINUX="selinux=1 enforcing=0 audit=0"
-    CMDLINE="console=ttyS0,115200 composefs=?${COMPOSEFS_FSVERITY} ${SELINUX} systemd.debug_shell=1 ${ROOT_RW}" 
+
+    OPTIONAL_VERITY=""
+
+    if [[ "${FILESYSTEM}" == "xfs" ]]; then
+        OPTIONAL_VERITY="?"
+    fi
+
+    CMDLINE="console=ttyS0,115200 composefs=${OPTIONAL_VERITY}${COMPOSEFS_FSVERITY} ${SELINUX} systemd.debug_shell=1 ${ROOT_RW}" 
 
     echo $CMDLINE > /etc/kernel/cmdline
 
@@ -116,7 +122,7 @@ RUN --mount=type=bind,from=step1,src=/,target=/run/target <<EOF
 
     # local uki addon #1
     ukify build \
-        --cmdline "composefs=${COMPOSEFS_FSVERITY}" \
+        --cmdline "composefs=${OPTIONAL_VERITY}${COMPOSEFS_FSVERITY}" \
         --output "/out/EFI/Linux/$kver.efi.extra.d/local-cfs-cmdline.addon.efi"
 
     ukify build \
@@ -155,7 +161,7 @@ RUN --mount=type=bind,from=step1,src=/,target=/run/target <<EOF
         --output "/out/loader/addons/global-update-number-{{update}}.addon.efi"
 
     ukify build \
-        --cmdline "composefs=${COMPOSEFS_FSVERITY}" \
+        --cmdline "composefs=${OPTIONAL_VERITY}${COMPOSEFS_FSVERITY}" \
         --output "/out/loader/addons/global-cfs-cmdline.addon.efi"
 
     # unchanging global addon
