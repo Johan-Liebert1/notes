@@ -1,0 +1,41 @@
+diff --git a/Justfile b/Justfile
+index c23f160d..3fb10aeb 100644
+--- a/Justfile
++++ b/Justfile
+@@ -28,7 +28,7 @@ mod bcvk 'bcvk.just'
+ #   uki     → requires bootloader=systemd
+ 
+ # Output image name (override with BOOTC_image to isolate worktree images)
+-base_img := env("BOOTC_image", "localhost/bootc")
++base_img := env("BOOTC_image", "localhost/bootc:new")
+ # Synthetic upgrade image for testing
+ upgrade_img := base_img + "-upgrade"
+ # Base image with tmt dependencies added, used as the boot source for upgrade tests
+@@ -265,12 +265,12 @@ test-composefs bootloader filesystem boot_type seal_state *ARGS:
+         filesystem={{filesystem}} \
+         boot_type={{boot_type}} \
+         seal_state={{seal_state}} \
+-            test-tmt \
++            test-tmt-nobuild \
+                 --filesystem={{filesystem}} \
+                 --seal-state={{seal_state}} \
+                 --boot-type={{boot_type}} \
+                 {{ARGS}} \
+-                $(if [ "{{boot_type}}" = "uki" ] && [ "{{seal_state}}" = "sealed" ]; then echo "readonly image-upgrade-reboot"; else echo "integration"; fi)
++                $(if [ "{{boot_type}}" = "uki" ] && [ "{{seal_state}}" = "sealed" ]; then echo "readonly image-upgrade-reboot"; else echo "selinux-policy-update"; fi)
+ 
+ # Run upgrade test: boot VM from published base image (with tmt deps added),
+ # upgrade to locally-built image, reboot, then run readonly tests to verify.
+diff --git a/crates/xtask/src/tmt.rs b/crates/xtask/src/tmt.rs
+index 9bc8a7f6..a8da07c5 100644
+--- a/crates/xtask/src/tmt.rs
++++ b/crates/xtask/src/tmt.rs
+@@ -650,7 +650,7 @@ pub(crate) fn run_tmt(sh: &Shell, args: &RunTmtArgs) -> Result<()> {
+             std::fs::create_dir_all(&vm_log_dir)
+                 .with_context(|| format!("Creating VM log directory {}", vm_log_dir))?;
+             println!("VM logs will be written to: {}", vm_log_dir);
+-            vec![format!("--log-dir=journal,console={}", vm_log_dir)]
++            vec![]
+         } else {
+             vec![]
+         };

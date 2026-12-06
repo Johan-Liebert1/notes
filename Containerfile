@@ -1,2 +1,2 @@
 FROM localhost/bootc-bls
-COPY resolv.conf /etc/resolv.conf
+RUN rm -rf /etc/repart.d
