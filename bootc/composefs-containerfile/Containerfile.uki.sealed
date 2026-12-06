@@ -26,16 +26,21 @@ RUN --mount=type=tmpfs,target=/run --mount=type=tmpfs,target=/tmp \
     set -xeuo pipefail
 
     sdboot_unsigned=$(ls ./usr/lib/systemd/boot/efi/systemd-boot*.efi)
-    sdboot_bn=$(basename ${sdboot_unsigned})
 
-    # Sign with sbsign using db certificate and key
+    # Sign in place: bootc installs systemd-boot from /usr/lib/systemd/boot/efi,
+    # so the signed binary must replace the original there (signing to /out does
+    # nothing -- that copy is never installed, leaving an unsigned bootloader
+    # that Secure Boot rejects).
     sbsign --key /run/secrets/secureboot_key \
        --cert /run/secrets/secureboot_cert \
-       --output /out/${sdboot_bn} \
-       ${sdboot_unsigned}
+       --output "${sdboot_unsigned}.signed" \
+       "${sdboot_unsigned}"
+    mv "${sdboot_unsigned}.signed" "${sdboot_unsigned}"
 EOF
 
 COPY bootc /usr/bin/bootc
+
+RUN passwd -d root
 
 FROM step1 as uki
 ARG COMPOSEFS_FSVERITY

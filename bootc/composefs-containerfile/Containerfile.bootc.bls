@@ -107,14 +107,6 @@ RUN <<RUNEOF
 
 mkdir /etc/repart.d
 
-cat <<EOF > /etc/repart.d/00-bios.conf
-[Partition]
-Type=21686148-6449-6e6f-744e-656564454649
-Label=BIOS-BOOT
-SizeMinBytes=1M
-SizeMaxBytes=1M
-EOF
-
 cat <<EOF > /etc/repart.d/01-esp.conf
 [Partition]
 Type=esp
@@ -123,42 +115,23 @@ SizeMinBytes=2048M
 SizeMaxBytes=2048M
 EOF
 
-cat <<EOF > /etc/repart.d/02-home.conf
+cat <<EOF > /etc/repart.d/02-root.conf
+[Partition]
+Type=root
+Format=ext4
+Encrypt=key-file+tpm2
+KeyFile=/etc/luks-keyfile
+SizeMaxBytes=10.5G
+EOF
+
+printf "%s" password > /etc/luks-keyfile
+
+cat <<EOF > /etc/repart.d/03-home.conf
 [Partition]
 Type=home
 Format=ext4
 SizeMinBytes=2048M
 SizeMaxBytes=2048M
-EOF
-
-cat <<EOF > /etc/repart.d/03-boot.conf
-[Partition]
-Type=xbootldr
-Format=vfat
-SizeMinBytes=2048M
-SizeMaxBytes=2048M
-EOF
-
-# cat <<EOF > /etc/repart.d/04-root.conf
-# [Partition]
-# Type=root
-# Format=ext4
-# EOF
-#
-# mkdir /etc/repart.d/04-root.conf.d
-# cat <<EOF > /etc/repart.d/04-root.conf.d/00-root.conf
-# [Partition]
-# Encrypt=key-file+tpm2
-# KeyFile=/etc/luks-keyfile
-# EOF
-#
-# printf hello > /etc/luks-keyfile
-
-cat <<EOF > /etc/repart.d/01-sysroot.conf
-[Partition]
-Type=root
-Format=ext4
-SizeMaxBytes=13G
 EOF
 
 RUNEOF
@@ -209,13 +182,7 @@ RUN ln -s /usr/share/containers/systemd/curl.image \
 #     ln -s /usr/share/containers/systemd/alpine.container \
 #     /usr/lib/bootc/bound-images.d/alpine.container
 
-# New selinux
-RUN <<EOF
-echo '(boolean cfs_switch_demo_bool false)' > /var/tmp/cfs_switch_demo.cil
-semodule -i /var/tmp/cfs_switch_demo.cil
-rm -rf /var/tmp/cfs_switch_demo.cil
-EOF
-
+RUN systemctl mask --now systemd-growfs-root.service
 
 RUN mkdir /efi
 RUN touch /usr/share/switch-test

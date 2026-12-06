@@ -79,7 +79,7 @@ RUN --mount=type=bind,from=step1,src=/,target=/run/target <<EOF
 
     # Passing rootfstype=ext4 here due to e2fsprogs shenanigans
     ROOT_RW="rw"
-    SELINUX="selinux=1 enforcing=0 audit=0"
+    SELINUX="audit=0"
 
     OPTIONAL_VERITY=""
 
@@ -142,13 +142,17 @@ RUN --mount=type=bind,from=step1,src=/,target=/run/target <<EOF
         --output "/out/EFI/Linux/$kver.efi.extra.d/local-update-number-{{update}}.addon.efi"
 
     ukify build \
+        --cmdline "local_cmdline_update=update-{{update}}" \
+        --output "/out/EFI/Linux/$kver.efi.extra.d/local-cmdline-update.addon.efi"
+
+    ukify build \
         --cmdline "local_unchanging=1" \
         --output "/out/EFI/Linux/$kver.efi.extra.d/local-unchanging.addon.efi"
 
     # UKI addon for ignition
-    # ukify build \
-    #     --cmdline "ignition.firstboot_{{update}} ignition.platform_{{update}}.id=qemu" \
-    #     --output "/out/efi/linux/$kver.efi.extra.d/cmdline-extend.addon.efi"
+    ukify build \
+        --cmdline "ignition.firstboot ignition.platform.id=qemu" \
+        --output "/out/EFI/Linux/$kver.efi.extra.d/ignition.addon.efi"
 
     # global addons
     mkdir -p "/out/loader/addons"
