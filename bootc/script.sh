@@ -48,8 +48,10 @@ if [[ $COMPOSEFS == "true" ]]; then
     # options+=("--global-uki-addon=fav-cmdline")
     # options+=("--global-uki-addon=global-unchanging")
     # options+=("--uki-addon=cmdline-extend")
-    options+=("--uki-addon=local-cfs-cmdline")
-    options+=("--global-uki-addon=global-cfs-cmdline")
+    # options+=("--uki-addon=local-cfs-cmdline")
+    options+=("--uki-addon=ignition")
+    options+=("--uki-addon=local-cmdline-update")
+    # options+=("--global-uki-addon=global-cfs-cmdline")
 else
     options=("--filesystem=$FILESYSTEM")
 fi
@@ -66,6 +68,6 @@ fi
 bootc install to-disk \
     --target-imgref "${IMAGE/localhost/localhost}"  \
     "${options[@]}" \
-    --generic-image --via-loopback --wipe \
+    --generic-image --run-repart --via-loopback --wipe \
     "${kargs[@]}" \
     /output/test.img

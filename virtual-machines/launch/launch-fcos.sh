@@ -16,6 +16,8 @@ ARCH="x86_64"
 BIOS=false
 TPM_PASSTHROUGH=false
 CONTAINERS_STORAGE_SHARE=()
+# Custom Secure Boot keys (PK/KEK/db) from secureboot.sh; UKI is signed with db.key
+SB_KEYS="$HOME/notes/bootc/composefs-containerfile/secureboot"
 
 # For x86 / aarch64,
 # Can be found at
@@ -69,6 +71,12 @@ while [ ! -z "${1:-}" ]; do
             shift
         ;;
 
+        "--sb-keys" )
+            SB_KEYS="$2"
+            shift
+            shift
+        ;;
+
         "--arch" )
             ARCH="$2"
             shift
@@ -111,14 +119,29 @@ if [[ "${ARCH}" == "aarch64" ]]; then
     OVMF_CODE="/usr/share/AAVMF/AAVMF_CODE.fd"
     OVMF_VARS="$HOME/.local/share/libvirt/nvram/${VM_NAME}_VARS.fd"
     OVMF_VARS_TEMPLATE="/usr/share/AAVMF/AAVMF_VARS.fd"
+    # Empty varstore to enroll our keys into
+    OVMF_VARS_EMPTY="/usr/share/AAVMF/AAVMF_VARS.fd"
 else
     OVMF_CODE="/usr/share/OVMF/OVMF_CODE.secboot.fd"
     OVMF_VARS="$HOME/.local/share/libvirt/nvram/${VM_NAME}_VARS.fd"
     OVMF_VARS_TEMPLATE="/usr/share/OVMF/OVMF_VARS.secboot.fd"
+    # Empty varstore to enroll our keys into
+    OVMF_VARS_EMPTY="/usr/share/OVMF/OVMF_VARS.fd"
 fi
 
 mkdir -p "$(dirname $OVMF_VARS)"
-if [[ "${ARCH}" == "aarch64" ]]; then
+if [[ "${SECUREBOOT}" == "true" ]]; then
+    # Enroll our own PK/KEK/db so the firmware trusts our db.key-signed UKI
+    # (stock varstore only has Microsoft's certs). Only public .crt needed.
+    guid="$(cat "${SB_KEYS}/GUID.txt")"
+    virt-fw-vars \
+        --input  "${OVMF_VARS_EMPTY}" \
+        --output "$OVMF_VARS" \
+        --set-pk  "$guid" "${SB_KEYS}/PK.crt" \
+        --add-kek "$guid" "${SB_KEYS}/KEK.crt" \
+        --add-db  "$guid" "${SB_KEYS}/db.crt" \
+        --secure-boot
+elif [[ "${ARCH}" == "aarch64" ]]; then
     cp /usr/share/AAVMF/AAVMF_VARS.fd "$OVMF_VARS"
 else
     cp /usr/share/OVMF/OVMF_VARS.fd "$OVMF_VARS"
